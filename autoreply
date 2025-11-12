@@ -6,7 +6,7 @@ import os
 
 # ------------------- CONFIGURATION -------------------
 api_id = 24917128
-api_hash = 'bc1qtr9kmwzn0lgp0jef85ksyjdq4qjanmdwrwkwtv'
+api_hash = '3a4e4fa7621bf5a62e89ff7dce90af0d'
 phone_number = '+919431370184'
 OWNER_ID = 1602198875  # Apna Telegram numeric ID
 
