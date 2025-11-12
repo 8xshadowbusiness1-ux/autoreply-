@@ -1,0 +1,259 @@
+import asyncio
+from telethon import TelegramClient, events
+import openai
+import json
+import os
+
+# ------------------- CONFIGURATION -------------------
+api_id = 24917128
+api_hash = 'bc1qtr9kmwzn0lgp0jef85ksyjdq4qjanmdwrwkwtv'
+phone_number = '+919431370184'
+OWNER_ID = 1602198875  # Apna Telegram numeric ID
+
+# OpenAI API key
+openai.api_key = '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'
+
+# ------------------- GLOBALS -------------------
+SETTINGS_FILE = "settings.json"
+
+settings = {
+    "ai_enabled": True,
+    "faq_enabled": True,
+    "reply_delay": 7.5,
+    "ai_training_description": """
+You are an admin of a private group selling access to exclusive courses like ethical hacking, cybersecurity, computer networking.
+If someone asks about benefits or course list, send: https://t.me/alex_benifits/5
+If someone asks about price, reply:
+"However you can join our private channel only on 999 INR (15$). After that, price will be 3499 INR (45$). Next 3 persons can join in 999 INR only. No future payments required."
+If someone asks how to pay, reply:
+"Please watch tutorial and make the payment sir: https://t.me/alex_payment_methods"
+If someone asks about discounts, reply:
+"Unfortunately, joining fee is same for everyone. But if you join now, I will share all my personal tools free."
+Always chat in English, short and natural replies, like a human customer support executive.
+""",
+    "faq_dict": {}
+}
+
+# ------------------- LOAD / SAVE SETTINGS -------------------
+def load_settings():
+    global settings
+    if os.path.exists(SETTINGS_FILE):
+        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            settings.update(json.load(f))
+
+def save_settings():
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=4, ensure_ascii=False)
+
+# ------------------- TELEGRAM CLIENT -------------------
+client = TelegramClient('simple_session', api_id, api_hash)
+
+# ------------------- AI REPLY FUNCTION -------------------
+async def get_ai_response(message_text):
+    # FAQ check first
+    if settings.get("faq_enabled", True):
+        for key, value in settings["faq_dict"].items():
+            if key.lower() in message_text.lower():
+                return value
+
+    # AI response only if AI is enabled
+    if not settings["ai_enabled"]:
+        return None
+
+    try:
+        response = openai.chat.completions.create(
+            model="gpt-3.5-turbo",
+            messages=[
+                {"role": "system", "content": settings["ai_training_description"]},
+                {"role": "user", "content": message_text}
+            ],
+            temperature=0.7,
+            max_tokens=250
+        )
+        return response.choices[0].message.content.strip()
+    except Exception as e:
+        print("OpenAI API Error:", e)
+        return "Sorry, I cannot process your request right now."
+
+# ------------------- COMMAND HANDLER -------------------
+async def handle_commands(event):
+    sender = await event.get_sender()
+    if sender.id != OWNER_ID:
+        await event.reply("🚫 You are not authorized to use control commands.")
+        return True
+
+    message = event.message.message.strip()
+
+    # ----- AI Control -----
+    if message == "/ai_on":
+        settings["ai_enabled"] = True
+        save_settings()
+        await event.reply("✅ AI Auto-Reply turned ON")
+        return True
+
+    if message == "/ai_off":
+        settings["ai_enabled"] = False
+        save_settings()
+        await event.reply("🛑 AI Auto-Reply turned OFF (FAQ still works)")
+        return True
+
+    # ----- FAQ Control -----
+    if message == "/faq_on":
+        settings["faq_enabled"] = True
+        save_settings()
+        await event.reply("✅ FAQ Auto-Reply turned ON")
+        return True
+
+    if message == "/faq_off":
+        settings["faq_enabled"] = False
+        save_settings()
+        await event.reply("🛑 FAQ Auto-Reply turned OFF")
+        return True
+
+    # ----- FAQ Management -----
+    if message.startswith("/faqadd "):
+        try:
+            data = message.replace("/faqadd", "", 1).strip()
+            key, value = data.split(" ", 1)
+            settings["faq_dict"][key.strip()] = value.strip()
+            save_settings()
+            await event.reply(f"💾 FAQ added:\n🔑 {key}\n💬 {value}")
+        except:
+            await event.reply("⚠️ Usage: /faqadd (key) (value)")
+        return True
+
+    if message.startswith("/deletefaq "):
+        key = message.replace("/deletefaq", "", 1).strip()
+        if key in settings["faq_dict"]:
+            del settings["faq_dict"][key]
+            save_settings()
+            await event.reply(f"🗑️ FAQ deleted for key: '{key}'")
+        else:
+            await event.reply("⚠️ Key not found in FAQs.")
+        return True
+
+    # ----- Old FAQ Commands -----
+    if message == "/listfaqs":
+        if not settings["faq_dict"]:
+            await event.reply("📂 No FAQs added yet.")
+        else:
+            keys = "\n".join([f"- {k}" for k in settings["faq_dict"].keys()])
+            await event.reply(f"📘 Current FAQ keys:\n{keys}")
+        return True
+
+    if message == "/faq_clear":
+        settings["faq_dict"] = {}
+        save_settings()
+        await event.reply("🧹 All FAQs cleared!")
+        return True
+
+    # ----- Description Control -----
+    if message.startswith("/desc set"):
+        new_text = message.replace("/desc set", "").strip()
+        if new_text:
+            settings["ai_training_description"] = new_text
+            save_settings()
+            await event.reply("📘 Description replaced successfully!")
+        else:
+            await event.reply("⚠️ Usage: /desc set <text>")
+        return True
+
+    if message.startswith("/desc add"):
+        extra = message.replace("/desc add", "").strip()
+        if extra:
+            settings["ai_training_description"] += "\n" + extra
+            save_settings()
+            await event.reply("🧩 Description appended successfully!")
+        else:
+            await event.reply("⚠️ Usage: /desc add <text>")
+        return True
+
+    if message == "/desc show":
+        await event.reply(f"📖 Current Full Description:\n\n{settings['ai_training_description']}")
+        return True
+
+    if message == "/desc delete":
+        settings["ai_training_description"] = ""
+        save_settings()
+        await event.reply("🗑️ Description deleted successfully!")
+        return True
+
+    # ----- Delay Control -----
+    if message.startswith("/delay set"):
+        try:
+            new_delay = float(message.replace("/delay set", "").strip())
+            settings["reply_delay"] = new_delay
+            save_settings()
+            await event.reply(f"⏱️ Reply delay updated: {new_delay} seconds")
+        except:
+            await event.reply("⚠️ Usage: /delay set <seconds>")
+        return True
+
+    if message == "/delay show":
+        await event.reply(f"⏳ Current reply delay: {settings['reply_delay']} seconds")
+        return True
+
+    # ----- Status -----
+    if message == "/status":
+        status = f"""
+🤖 AI Enabled: {settings['ai_enabled']}
+💬 FAQ Enabled: {settings['faq_enabled']}
+⏱️ Reply Delay: {settings['reply_delay']}s
+🧠 Description: {len(settings['ai_training_description'])} characters
+🔑 FAQs: {len(settings['faq_dict'])} added
+"""
+        await event.reply(status)
+        return True
+
+    if message == "/showallcommands":
+        cmds = """
+📜 Available Commands:
+/ai_on /ai_off
+/faq_on /faq_off
+/faqadd (key) (value)
+/deletefaq (key)
+/listfaqs
+/faq_clear
+/desc set <text>
+/desc add <text>
+/desc show
+/desc delete
+/delay set <seconds>
+/delay show
+/status
+/showallcommands
+"""
+        await event.reply(cmds)
+        return True
+
+    return False
+
+# ------------------- MESSAGE HANDLER -------------------
+@client.on(events.NewMessage(incoming=True))
+async def handler(event):
+    sender = await event.get_sender()
+    text = event.message.message
+    print(f"📨 Message from {sender.id}: {text}")
+
+    if text.startswith("/"):
+        if await handle_commands(event):
+            return
+
+    await asyncio.sleep(settings["reply_delay"])
+    reply_text = await get_ai_response(text)
+
+    if reply_text:
+        print(f"💬 Replying: {reply_text}")
+        await event.reply(reply_text)
+    else:
+        print("⚠️ No reply generated (AI/FAQ off or no match)")
+
+# ------------------- MAIN -------------------
+async def main():
+    load_settings()
+    await client.start(phone=phone_number)
+    print("🚀 Auto-reply running 24x7 on VPS (AI + FAQ modes)...")
+    await client.run_until_disconnected()
+
+if __name__ == "__main__":
+    asyncio.run(main())
